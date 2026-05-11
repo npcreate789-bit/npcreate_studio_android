@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NPCreate Receiver</string>
+    <string name="hint_host">host (127.0.0.1)</string>
+    <string name="hint_port">port</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_stop">Stop</string>
+    <string name="status_idle">Idle</string>
+    <string name="status_running">Running…</string>
+    <string name="status_waiting">Waiting for stream…</string>
+    <string name="status_running_fmt">Running · %1$d×%2$d · %3$d frames</string>
+    <string name="log_label">Log</string>
+    <string name="notif_channel_name">Receiver</string>
+    <string name="notif_text">Streaming from PC over adb reverse</string>
+</resources>

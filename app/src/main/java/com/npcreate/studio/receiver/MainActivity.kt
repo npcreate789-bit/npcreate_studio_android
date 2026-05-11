@@ -1,0 +1,120 @@
+package com.npcreate.studio.receiver
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import com.npcreate.studio.receiver.databinding.ActivityMainBinding
+import com.npcreate.studio.receiver.preview.PreviewBus
+import com.npcreate.studio.receiver.util.AppLogger
+
+/**
+ * Minimal start/stop UI for the receiver. The PC-side onboarding wizard
+ * (and `am startservice` from adb) can also drive the service directly,
+ * so this activity is primarily for tech-support smoke testing.
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val logSink: (String) -> Unit = { line ->
+        mainHandler.post { appendLog(line) }
+    }
+
+    private val statusTick = object : Runnable {
+        override fun run() {
+            updateStatus()
+            mainHandler.postDelayed(this, STATUS_PERIOD_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        binding.btnStart.setOnClickListener { onStartClick() }
+        binding.btnStop.setOnClickListener { onStopClick() }
+        binding.etHost.setText(ReceiverService.DEFAULT_HOST)
+        binding.etPort.setText(ReceiverService.DEFAULT_PORT.toString())
+
+        AppLogger.addListener(logSink)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM,
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mainHandler.postDelayed(statusTick, STATUS_PERIOD_MS)
+    }
+
+    override fun onStop() {
+        mainHandler.removeCallbacks(statusTick)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        AppLogger.removeListener(logSink)
+        super.onDestroy()
+    }
+
+    private fun onStartClick() {
+        val host = binding.etHost.text.toString().ifBlank { ReceiverService.DEFAULT_HOST }
+        val port = binding.etPort.text.toString().toIntOrNull() ?: ReceiverService.DEFAULT_PORT
+        val intent = Intent(this, ReceiverService::class.java)
+            .setAction(ReceiverService.ACTION_START)
+            .putExtra(ReceiverService.EXTRA_HOST, host)
+            .putExtra(ReceiverService.EXTRA_PORT, port)
+        startForegroundService(intent)
+        binding.btnStart.isEnabled = false
+        binding.btnStop.isEnabled = true
+        binding.tvStatus.setText(R.string.status_running)
+    }
+
+    private fun onStopClick() {
+        val intent = Intent(this, ReceiverService::class.java).setAction(ReceiverService.ACTION_STOP)
+        startService(intent)
+        binding.btnStart.isEnabled = true
+        binding.btnStop.isEnabled = false
+        binding.tvStatus.setText(R.string.status_idle)
+    }
+
+    private fun updateStatus() {
+        val frame = PreviewBus.peek()
+        val totalSeen = PreviewBus.framesPublished()
+        binding.tvStatus.text = if (frame == null) {
+            getString(R.string.status_waiting)
+        } else {
+            getString(R.string.status_running_fmt, frame.width, frame.height, totalSeen)
+        }
+    }
+
+    private fun appendLog(line: String) {
+        val current = binding.tvLog.text
+        val next = if (current.isNullOrEmpty()) line else "$current\n$line"
+        val lines = next.lineSequence().toList()
+        binding.tvLog.text = if (lines.size > MAX_LOG_LINES) {
+            lines.takeLast(MAX_LOG_LINES).joinToString("\n")
+        } else {
+            next.toString()
+        }
+    }
+
+    private companion object {
+        const val REQ_NOTIF_PERM = 1001
+        const val MAX_LOG_LINES = 200
+        const val STATUS_PERIOD_MS = 500L
+    }
+}
