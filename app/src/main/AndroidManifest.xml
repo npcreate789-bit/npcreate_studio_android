@@ -29,5 +29,39 @@
             android:name=".ReceiverService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!--
+            Xposed module metadata. These tags do nothing on a stock
+            (non-rooted) phone or when the app is launched directly.
+            They become meaningful only when the APK is fed into LSPatch
+            (which embeds this module into a target app such as TikTok)
+            or when LSPosed is installed and this module is enabled.
+        -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="@string/xposed_description" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
+        <!--
+            Broadcast control surface for the Xposed hook. Lets the PC
+            client flip mode / video path with ``adb shell am broadcast``.
+            Exported so adb shell (uid 2000) can fire it.
+        -->
+        <receiver
+            android:name=".hook.VCamModeReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="com.npcreate.studio.receiver.SET_MODE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

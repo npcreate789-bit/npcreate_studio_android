@@ -12,4 +12,7 @@
     <string name="log_label">Log</string>
     <string name="notif_channel_name">Receiver</string>
     <string name="notif_text">Streaming from PC over adb reverse</string>
+    <string name="preview_desc">Decoded video preview from PC</string>
+    <string name="btn_live_mode">🎬 Live Mode (fullscreen for TikTok Screen Share)</string>
+    <string name="xposed_description">NPCreate Receiver — replace TikTok\'s live camera with a video file via Xposed/LSPatch</string>
 </resources>

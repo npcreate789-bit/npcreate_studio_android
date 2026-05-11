@@ -111,26 +111,45 @@ class H264Decoder(
 
     private val callback = object : MediaCodec.Callback() {
         override fun onInputBufferAvailable(c: MediaCodec, idx: Int) {
+            // Whole-callback try wraps the race: MediaCodec dispatches callbacks
+            // on its own handler thread, so flushAndRestart() may have already
+            // .release()'d ``c`` by the time we get here. Every getInputBuffer
+            // / queueInputBuffer call on a released codec throws
+            // IllegalStateException("codec is released already") — swallow it
+            // and exit. Don't check `c !== codec`: MediaCodec.start() may
+            // dispatch its first input-buffer event before newCodec() returns
+            // and the outer `codec` field is set; rejecting that event leaves
+            // the input queue starved and no output frames ever come out.
             if (!running.get()) return
-            val payload = try {
-                pending.poll(50, TimeUnit.MILLISECONDS)
-            } catch (_: InterruptedException) {
-                null
-            } ?: run {
-                try { c.queueInputBuffer(idx, 0, 0, 0, 0) } catch (_: IllegalStateException) {}
-                return
-            }
-            val buf = c.getInputBuffer(idx) ?: return
-            buf.clear()
-            buf.put(payload)
             try {
+                val payload = try {
+                    pending.poll(50, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                } ?: run {
+                    c.queueInputBuffer(idx, 0, 0, 0, 0)
+                    return
+                }
+                val buf = c.getInputBuffer(idx) ?: return
+                buf.clear()
+                buf.put(payload)
                 c.queueInputBuffer(idx, 0, payload.size, System.nanoTime() / 1000, 0)
             } catch (e: IllegalStateException) {
-                AppLogger.w(TAG, "queueInput failed: ${e.message}")
+                AppLogger.w(TAG, "onInputBufferAvailable on stale codec: ${e.message}")
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "onInputBufferAvailable failed", e)
             }
         }
 
         override fun onOutputBufferAvailable(c: MediaCodec, idx: Int, info: MediaCodec.BufferInfo) {
+            // Same staleness logic as input path — never reject by codec identity;
+            // a callback may fire on a fresh codec whose reference hasn't been
+            // stored yet. Trust the try/catch around the actual MediaCodec calls.
+            if (!running.get()) {
+                try { c.releaseOutputBuffer(idx, false) } catch (_: IllegalStateException) {}
+                return
+            }
             try {
                 val image = c.getOutputImage(idx)
                 if (image != null) {
@@ -139,6 +158,8 @@ class H264Decoder(
                     image.close()
                     lastOutputAtMs = System.currentTimeMillis()
                 }
+            } catch (e: IllegalStateException) {
+                AppLogger.w(TAG, "onOutputBufferAvailable on stale codec: ${e.message}")
             } catch (e: Exception) {
                 AppLogger.e(TAG, "output handling failed", e)
             } finally {

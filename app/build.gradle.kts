@@ -47,5 +47,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("com.google.android.material:material:1.12.0")
 
+    // Xposed API — compileOnly because LSPosed / LSPatch provides the runtime.
+    // Must NOT be packaged into our APK; if it ends up there, both copies
+    // fight for the same class names and the hook silently fails.
+    compileOnly("de.robv.android.xposed:api:82")
+
     testImplementation("junit:junit:4.13.2")
 }

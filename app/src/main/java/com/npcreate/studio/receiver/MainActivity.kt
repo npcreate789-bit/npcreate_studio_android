@@ -2,15 +2,24 @@ package com.npcreate.studio.receiver
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.view.View
+import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.npcreate.studio.receiver.databinding.ActivityMainBinding
 import com.npcreate.studio.receiver.preview.PreviewBus
+import com.npcreate.studio.receiver.preview.YuvToBitmap
 import com.npcreate.studio.receiver.util.AppLogger
 
 /**
@@ -26,10 +35,38 @@ class MainActivity : AppCompatActivity() {
         mainHandler.post { appendLog(line) }
     }
 
+    /** Off-main thread for the YUV→JPEG→Bitmap conversion (slow path). */
+    private val previewWorker = HandlerThread("np-preview").also { it.start() }
+    private val previewHandler = Handler(previewWorker.looper)
+    private var lastBitmap: Bitmap? = null
+
+    /** True while the immersive Live overlay is in front. Tap to exit. */
+    @Volatile private var liveMode: Boolean = false
+
     private val statusTick = object : Runnable {
         override fun run() {
+            renderPreviewIfNeeded()
             updateStatus()
             mainHandler.postDelayed(this, STATUS_PERIOD_MS)
+        }
+    }
+
+    private fun renderPreviewIfNeeded() {
+        val frame = PreviewBus.peek() ?: return
+        previewHandler.post {
+            val bmp = try {
+                YuvToBitmap.convert(frame.i420, frame.width, frame.height)
+            } catch (e: Throwable) {
+                AppLogger.w("MainActivity", "preview convert failed: ${e.message}")
+                null
+            } ?: return@post
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    binding.ivPreview.setImageBitmap(bmp)
+                    if (liveMode) binding.ivLive.setImageBitmap(bmp)
+                    lastBitmap = bmp
+                }
+            }
         }
     }
 
@@ -40,6 +77,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnStart.setOnClickListener { onStartClick() }
         binding.btnStop.setOnClickListener { onStopClick() }
+        binding.btnLiveMode.setOnClickListener { enterLiveMode() }
+        binding.liveOverlay.setOnClickListener { exitLiveMode() }
         binding.etHost.setText(ReceiverService.DEFAULT_HOST)
         binding.etPort.setText(ReceiverService.DEFAULT_PORT.toString())
 
@@ -67,6 +106,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         AppLogger.removeListener(logSink)
+        previewWorker.quitSafely()
         super.onDestroy()
     }
 
@@ -99,6 +139,59 @@ class MainActivity : AppCompatActivity() {
         } else {
             getString(R.string.status_running_fmt, frame.width, frame.height, totalSeen)
         }
+    }
+
+    // ── live mode (fullscreen for TikTok Screen Share capture) ──────────
+
+    private fun enterLiveMode() {
+        if (liveMode) return
+        liveMode = true
+        AppLogger.i("MainActivity", "entering Live Mode (fullscreen for screen-share capture)")
+
+        // Lock portrait so a rotation mid-stream can't flip the captured frame.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // Keep the screen on — TikTok Live's capture stops if the display sleeps.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Hide status + nav bars so the captured frame is pure video, no chrome.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        binding.svMain.visibility = View.GONE
+        binding.liveOverlay.visibility = View.VISIBLE
+        binding.liveOverlay.bringToFront()
+        // Seed the overlay with the latest decoded bitmap so we don't show a
+        // black frame for the first 200 ms before the next render tick runs.
+        lastBitmap?.let { binding.ivLive.setImageBitmap(it) }
+    }
+
+    private fun exitLiveMode() {
+        if (!liveMode) return
+        liveMode = false
+        AppLogger.i("MainActivity", "leaving Live Mode")
+
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            show(WindowInsetsCompat.Type.systemBars())
+        }
+
+        binding.liveOverlay.visibility = View.GONE
+        binding.svMain.visibility = View.VISIBLE
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (liveMode) {
+            exitLiveMode()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     private fun appendLog(line: String) {

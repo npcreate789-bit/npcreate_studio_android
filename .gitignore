@@ -12,3 +12,4 @@ release/
 *.aab
 *.keystore
 *.jks
+local.properties

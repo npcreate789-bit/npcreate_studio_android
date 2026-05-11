@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        LSPosed / LSPatch scope — the list of packages this Xposed module
+        wants to hook by default. Edited at module load time by LSPatch when
+        embedding into a specific APK; LSPosed users can also tick/untick
+        from the manager UI.
+
+        com.ss.android.ugc.trill   = TikTok (international, en/th)
+        com.zhiliaoapp.musically   = TikTok (musically variant)
+        com.ss.android.ugc.aweme   = Douyin (China)
+    -->
+    <string-array name="xposed_scope">
+        <item>com.ss.android.ugc.trill</item>
+        <item>com.zhiliaoapp.musically</item>
+        <item>com.ss.android.ugc.aweme</item>
+    </string-array>
+</resources>
